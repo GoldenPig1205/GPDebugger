@@ -132,7 +132,7 @@ namespace GPDebugger.Features
             foreach (string playerUserId in enabledUsers)
             {
                 Player player = Player.Get(playerUserId);
-                if (player == null)
+                if (player == null || player.UserId != playerUserId)
                     continue;
 
                 player.SendConsoleMessage(message, Main.Instance.Config.ConsoleMessageColor);

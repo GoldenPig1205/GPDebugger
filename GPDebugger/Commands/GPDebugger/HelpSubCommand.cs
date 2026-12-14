@@ -11,7 +11,7 @@ namespace GPDebugger.Commands.GPDebugger
         public override bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
         {
             response = SubCommandHelper.BuildHelpMessage();
-            return false;
+            return true;
         }
     }
 }

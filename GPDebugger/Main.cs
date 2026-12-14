@@ -9,8 +9,12 @@ namespace GPDebugger
     {
         public override string Name => "GPDebugger";
         public override string Author => "GoldenPig1205";
-        public override Version Version { get; } = new(1, 2, 7);
+        public override Version Version { get; } = new(1, 2, 8);
+#if SCPSL15
+        public override Version RequiredExiledVersion { get; } = new Version(10, 0, 0);
+#else
         public override Version RequiredExiledVersion { get; } = new Version(9, 13, 2);
+#endif
 
         public static Main Instance { get; set; }
 

@@ -15,6 +15,18 @@ namespace GPDebugger.Commands.GPDebugger
     {
         private static List<MethodInfo> _cachedGetMethods;
 
+        // EXILED 10 resolves ICommandSender via a string lookup. Bridge dummies
+        // have no platform suffix, but their RA sender still has the original hub.
+        private static Player GetSenderPlayer(ICommandSender sender) =>
+            sender is RemoteAdmin.PlayerCommandSender command ? Player.Get(command.ReferenceHub) : null;
+
+        private static bool TryGetLogUser(ICommandSender sender, out string userId, out string response)
+        {
+            userId = GetSenderPlayer(sender)?.UserId;
+            response = "Only a connected player can toggle console logging.";
+            return !string.IsNullOrWhiteSpace(userId);
+        }
+
         #region Help
 
         internal static string BuildHelpMessage()
@@ -77,8 +89,10 @@ namespace GPDebugger.Commands.GPDebugger
 
         internal static bool ExecuteHandlerStart(ICommandSender sender, out string response)
         {
-            Player player = Player.Get(sender);
-            DebugManager.EnabledHandlerUsers.Add(player.UserId);
+            if (!TryGetLogUser(sender, out var userId, out response))
+                return false;
+
+            DebugManager.EnabledHandlerUsers.Add(userId);
             HandlerLog.RegisterAllEvents();
             response = "Handler debug ON";
             return true;
@@ -86,8 +100,10 @@ namespace GPDebugger.Commands.GPDebugger
 
         internal static bool ExecuteHandlerStop(ICommandSender sender, out string response)
         {
-            Player player = Player.Get(sender);
-            DebugManager.EnabledHandlerUsers.Remove(player.UserId);
+            if (!TryGetLogUser(sender, out var userId, out response))
+                return false;
+
+            DebugManager.EnabledHandlerUsers.Remove(userId);
             response = "Handler debug OFF";
             return true;
         }
@@ -182,8 +198,10 @@ namespace GPDebugger.Commands.GPDebugger
 
         internal static bool ExecuteNetworkStart(ICommandSender sender, out string response)
         {
-            Player player = Player.Get(sender);
-            DebugManager.EnabledNetworkUsers.Add(player.UserId);
+            if (!TryGetLogUser(sender, out var userId, out response))
+                return false;
+
+            DebugManager.EnabledNetworkUsers.Add(userId);
             NetworkLog.RegisterAllEvents();
             response = "Network debug ON";
             return true;
@@ -191,8 +209,10 @@ namespace GPDebugger.Commands.GPDebugger
 
         internal static bool ExecuteNetworkStop(ICommandSender sender, out string response)
         {
-            Player player = Player.Get(sender);
-            DebugManager.EnabledNetworkUsers.Remove(player.UserId);
+            if (!TryGetLogUser(sender, out var userId, out response))
+                return false;
+
+            DebugManager.EnabledNetworkUsers.Remove(userId);
             response = "Network debug OFF";
             return true;
         }
@@ -300,8 +320,8 @@ namespace GPDebugger.Commands.GPDebugger
 
         internal static bool ExecutePointer(ArraySegment<string> arguments, ICommandSender sender, out string response)
         {
-            Player player = Player.Get(sender);
-            if (player == null)
+            Player player = GetSenderPlayer(sender);
+            if (player == null || player.IsNPC)
             {
                 response = "Only an in-game player can use the pointer Transform inspector.";
                 return false;
@@ -364,7 +384,7 @@ namespace GPDebugger.Commands.GPDebugger
                     return false;
                 }
 
-                Player player = Player.Get(sender);
+                Player player = GetSenderPlayer(sender);
                 if (player == null)
                 {
                     response = "Only an in-game player can choose a prefab spawn position.";
@@ -390,7 +410,7 @@ namespace GPDebugger.Commands.GPDebugger
                     return false;
                 }
 
-                Player player = Player.Get(sender);
+                Player player = GetSenderPlayer(sender);
                 if (player == null)
                 {
                     response = "Only an in-game player can choose the prefab lineup origin and direction.";
@@ -404,7 +424,7 @@ namespace GPDebugger.Commands.GPDebugger
             {
                 if (arguments.Count == 1)
                 {
-                    Player player = Player.Get(sender);
+                    Player player = GetSenderPlayer(sender);
                     if (player == null)
                     {
                         response = "Only an in-game player can remove the prefab under the crosshair.";
@@ -474,7 +494,7 @@ namespace GPDebugger.Commands.GPDebugger
                     return false;
                 }
 
-                Player player = Player.Get(sender);
+                Player player = GetSenderPlayer(sender);
                 return DebugWorldFreezeManager.Freeze(player, out response);
             }
 
@@ -563,7 +583,7 @@ namespace GPDebugger.Commands.GPDebugger
 
         internal static bool ExecuteSearch(ArraySegment<string> arguments, ICommandSender sender, out string response)
         {
-            Player player = Player.Get(sender);
+            Player player = GetSenderPlayer(sender);
 
             if (arguments.Count < 1)
             {
@@ -844,7 +864,7 @@ namespace GPDebugger.Commands.GPDebugger
 
         internal static bool ExecutePrint(ArraySegment<string> arguments, ICommandSender sender, out string response)
         {
-            Player player = Player.Get(sender);
+            Player player = GetSenderPlayer(sender);
 
             if (arguments.Count < 1)
             {
@@ -856,6 +876,12 @@ namespace GPDebugger.Commands.GPDebugger
 
             if (targetTypeInfo == "hit")
             {
+                if (player?.CameraTransform == null)
+                {
+                    response = "Only an in-game player can inspect a target under the crosshair.";
+                    return false;
+                }
+
                 UnityEngine.Vector3 startPos = player.CameraTransform.position + player.CameraTransform.forward * 0.2f;
                 if (UnityEngine.Physics.Raycast(startPos, player.CameraTransform.forward, out UnityEngine.RaycastHit hit, 100f))
                 {
@@ -918,6 +944,12 @@ namespace GPDebugger.Commands.GPDebugger
                             componentName = secondArg;
                         }
                     }
+                }
+
+                if (targetPlayer == null)
+                {
+                    response = "Specify a player ID when using the server console.";
+                    return false;
                 }
 
                 if (componentName != null && targetPlayer.GameObject != null)
@@ -1166,8 +1198,10 @@ namespace GPDebugger.Commands.GPDebugger
                         ? "<color=#4FC3F7>[Static]</color>"
                         : "<color=#81C784>[Instance]</color>";
 
-                    object val = prop.GetValue(isStatic ? null : instance);
-                    string valStr = FormatValue(val);
+                    // EXILED cannot query transport latency for a server-side dummy.
+                    string valStr = prop.Name == nameof(Player.Ping) && instance is Player target && target.IsNPC
+                        ? "N/A (NPC)"
+                        : FormatValue(prop.GetValue(isStatic ? null : instance));
                     sb.AppendLine($"{scopeLabel} <b>{prop.Name}</b>: {valStr}");
                 }
                 catch (Exception ex)

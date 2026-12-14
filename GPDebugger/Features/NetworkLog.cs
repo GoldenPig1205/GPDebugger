@@ -10,6 +10,7 @@ namespace GPDebugger.Features
     public static class NetworkLog
     {
         private static bool _isRegistered;
+        [ThreadStatic] private static bool _sendingLog;
 
         public static void RegisterAllEvents()
         {
@@ -36,20 +37,15 @@ namespace GPDebugger.Features
 
         private static void SeedKnownNetworkItems()
         {
-            foreach (var type in GetLoadableTypes(typeof(NetworkBehaviour).Assembly))
-            {
-                if (type == null || !type.IsClass || type.IsAbstract)
-                    continue;
-
-                if (typeof(NetworkMessage).IsAssignableFrom(type))
-                    DebugManager.KnownNetworkMessages.Add(type.Name);
-            }
-
-            foreach (var assembly in GetCandidateGameAssemblies())
+            foreach (var assembly in GetCandidateGameAssemblies().Prepend(typeof(NetworkBehaviour).Assembly))
             {
                 foreach (var type in GetLoadableTypes(assembly))
                 {
-                    if (type == null || !type.IsClass)
+                    // Mirror messages include structs, such as FpcPositionMessage.
+                    if (!type.IsAbstract && !type.ContainsGenericParameters && typeof(NetworkMessage).IsAssignableFrom(type))
+                        DebugManager.KnownNetworkMessages.Add(type.Name);
+
+                    if (!type.IsClass)
                         continue;
 
                     foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
@@ -63,7 +59,7 @@ namespace GPDebugger.Features
 
         private static IEnumerable<Assembly> GetCandidateGameAssemblies()
         {
-            var names = new[] { "Assembly-CSharp-Publicized", "Assembly-CSharp", "Assembly-CSharp-firstpass" };
+            var names = new[] { "Northwood.SCPSL", "DigitalDust", "Assembly-CSharp-Publicized", "Assembly-CSharp", "Assembly-CSharp-firstpass" };
 
             foreach (var name in names)
             {
@@ -225,7 +221,7 @@ namespace GPDebugger.Features
             return args[index] as T;
         }
 
-        private static bool ShouldLog() => DebugManager.EnabledNetworkUsers.Count > 0;
+        private static bool ShouldLog() => !_sendingLog && DebugManager.EnabledNetworkUsers.Count > 0;
 
         private static bool IsIgnoredNetworkMethod(string functionFullName, string kind)
         {
@@ -245,13 +241,20 @@ namespace GPDebugger.Features
 
         private static void LogToViewers(string message)
         {
-            foreach (var playerUserId in DebugManager.EnabledNetworkUsers.ToList())
+            // Sending console output can itself trigger Mirror diagnostics.
+            _sendingLog = true;
+            try
             {
-                var player = Player.Get(playerUserId);
-                if (player == null)
-                    continue;
-
-                player.SendConsoleMessage(message, Main.Instance?.Config.ConsoleMessageColor ?? "white");
+                foreach (var playerUserId in DebugManager.EnabledNetworkUsers.ToList())
+                {
+                    var player = Player.Get(playerUserId);
+                    if (player != null && player.UserId == playerUserId)
+                        player.SendConsoleMessage(message, Main.Instance?.Config.ConsoleMessageColor ?? "white");
+                }
+            }
+            finally
+            {
+                _sendingLog = false;
             }
         }
     }

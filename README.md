@@ -147,10 +147,25 @@ gp_debugger:
 - `search component` uses case-insensitive exact matching for a component's short or full type name. It uses Unity's component lookup, so a base type such as `Collider` also finds objects with derived collider types.
 - Search output is limited to the first 50 results to keep the Remote Admin console readable.
 
-## Requirements
+## Building for SCP:SL
 
-- [EXILED Framework](https://github.com/Exiled-Team/EXILED)
-- HintServiceMeow for EXILED
+GPDebugger 1.2.8 defaults to the 15.0 public beta with EXILED 10.0.0-beta1,
+LabAPI 2.0 and a matching HintServiceMeow EXILED build. The project targets
+.NET Framework 4.8. Use the dedicated server's Northwood.SCPSL, DigitalDust,
+Northwood, Mirror and Unity libraries alongside the plugin references.
+The build publicizes Northwood.SCPSL locally. Deploy only GPDebugger.dll.
+
+Run these commands from the repository root. Override `EXILED_REFERENCES`
+with the path to the matching DLLs if you use a different directory layout.
+
+| Target | Default reference folder relative to the project file | Build |
+|---|---|---|
+| 15.0 | `../../../EXILED_REFERENCES_15` | `dotnet build GPDebugger/GPDebugger.csproj -c Release` |
+| 14.x with EXILED 9 | `../../../EXILED_REFERENCES` | `dotnet build GPDebugger/GPDebugger.csproj -c Release -p:GameVersion=14` |
+
+On Windows the 15.0 build copies GPDebugger.dll to `%APPDATA%\EXILED\Plugins`.
+Pass `-p:ExiledPluginsDirectory=` to skip copying or specify a different destination.
+The 14.x build writes to `bin/Release/14/net48` and only deploys if given an explicit destination.
 
 ## Author
 
